@@ -2,6 +2,7 @@
 
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
+#include "lwip/sys.h"
 #include "lwip/udp.h"
 
 #include <cstring>
@@ -18,6 +19,7 @@ constexpr uint8_t OFFER = 2;
 constexpr uint8_t REQUEST = 3;
 constexpr uint8_t ACK = 5;
 constexpr uint8_t NAK = 6;
+constexpr uint8_t RELEASE = 7;
 
 // Options
 constexpr uint8_t OPT_PAD = 0;
@@ -42,13 +44,17 @@ constexpr size_t  OFS_MAGIC = 236;
 constexpr size_t  OFS_OPTIONS = 240;
 constexpr uint8_t magic[4] = {0x63, 0x82, 0x53, 0x63};
 
-constexpr uint32_t lease_time_s = 24 * 60 * 60;
+// Short, so the addresses of clients that left come free again: there are
+// only max_leases of them, and phones may use a new MAC address on each
+// visit. Clients that stay renew at half of it.
+constexpr uint32_t lease_time_s = 2 * 60 * 60;
 constexpr uint8_t  first_host = 16;
 constexpr uint8_t  max_leases = 8;
 
 struct Lease {
-  uint8_t mac[6];
-  bool    used;
+  uint8_t  mac[6];
+  bool     used;
+  uint32_t expires_ms;  // sys_now() when it runs out, valid while used
 };
 
 Lease    leases[max_leases];
@@ -76,7 +82,13 @@ const uint8_t* findOption(const uint8_t* options, size_t len, uint8_t code) {
   return nullptr;
 }
 
-// The client's lease, or a free one; -1 when all are taken
+// Unused, or run out (safe across sys_now() wrapping)
+bool isFree(const Lease& lease) {
+  return !lease.used || static_cast<int32_t>(sys_now() - lease.expires_ms) >= 0;
+}
+
+// The client's lease (even run out, so it keeps its address), or a free one;
+// -1 when all are taken
 int leaseFor(const uint8_t* mac) {
   int free_lease = -1;
   for (int i = 0; i < max_leases; i++) {
@@ -84,7 +96,7 @@ int leaseFor(const uint8_t* mac) {
       return i;
     }
 
-    if (!leases[i].used && free_lease < 0) {
+    if (isFree(leases[i]) && free_lease < 0) {
       free_lease = i;
     }
   }
@@ -113,6 +125,16 @@ void receive(void*, udp_pcb*, pbuf* p, const ip_addr_t*, u16_t) {
     return;
   }
 
+  if (type[2] == RELEASE) {
+    // The client is done with its address: free it, no reply
+    for (Lease& entry : leases) {
+      if (entry.used && memcmp(entry.mac, &msg[OFS_CHADDR], 6) == 0) {
+        entry.used = false;
+      }
+    }
+    return;
+  }
+
   const int lease = leaseFor(&msg[OFS_CHADDR]);
   if (lease < 0) {
     return;  // No free address
@@ -138,6 +160,7 @@ void receive(void*, udp_pcb*, pbuf* p, const ip_addr_t*, u16_t) {
       reply_type = ACK;
       memcpy(leases[lease].mac, &msg[OFS_CHADDR], 6);
       leases[lease].used = true;
+      leases[lease].expires_ms = sys_now() + lease_time_s * 1000;
     } else {
       reply_type = NAK;
     }

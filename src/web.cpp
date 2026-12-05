@@ -403,8 +403,13 @@ const char* queueCommand(const char* query) {
   return queue_try_add(&commands, &message) ? nullptr : "busy, try again";
 }
 
+// The page goes out in one write: header and page must fit in the TCP send
+// buffer, or tcp_write() refuses it and the browser gets nothing
+constexpr size_t max_header = 192;  // respond()'s header buffer
+static_assert(sizeof(page) - 1 + max_header <= TCP_SND_BUF, "The page no longer fits in TCP_SND_BUF (lwipopts.h): raise it or send the page in parts");
+
 void respond(tcp_pcb* pcb, const char* status_line, const char* type, const char* body, size_t len, bool body_is_static) {
-  char      header[192];
+  char      header[max_header];
   const int header_len = snprintf(header, sizeof(header),
                                   "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nCache-Control: no-store\r\n"
                                   "Connection: close\r\n\r\n",
@@ -439,48 +444,79 @@ void handleRequest(tcp_pcb* pcb, const char* request) {
   }
 }
 
+// A client that connects but doesn't finish its request (a phone that went to
+// sleep or out of range) would hold its slot forever: it's closed once nothing
+// has come in for this long. lwIP polls every poll_interval * 500 ms.
+constexpr u8_t    poll_interval = 2;  // 1 s
+constexpr uint8_t idle_timeout_polls = 10;
+
 struct Connection {
   tcp_pcb* pcb;
   char     request[max_request + 1];
   size_t   len;
+  uint8_t  idle_polls;  // Polls since the last data came in
   bool     in_use;
 };
 
 Connection connections[max_connections];
 
-void closeConnection(Connection* connection) {
+// Returns ERR_ABRT when the pcb had to be aborted: a callback must then return
+// that to lwIP, the pcb is gone
+err_t closeConnection(Connection* connection) {
   tcp_pcb* pcb = connection->pcb;
   connection->in_use = false;
   tcp_arg(pcb, nullptr);
   tcp_recv(pcb, nullptr);
   tcp_err(pcb, nullptr);
+  tcp_poll(pcb, nullptr, 0);
   // Queued data still goes out before the FIN
   if (tcp_close(pcb) != ERR_OK) {
     tcp_abort(pcb);
+    return ERR_ABRT;
   }
+  return ERR_OK;
 }
 
 err_t onReceive(void* arg, tcp_pcb* pcb, pbuf* p, err_t err) {
   Connection* connection = static_cast<Connection*>(arg);
+  if (connection == nullptr) {
+    // Already closed by us: drop anything still arriving
+    if (p != nullptr) {
+      tcp_recved(pcb, p->tot_len);
+      pbuf_free(p);
+    }
+    return ERR_OK;
+  }
   if (p == nullptr || err != ERR_OK) {
     if (p != nullptr) {
       pbuf_free(p);
     }
-    closeConnection(connection);
-    return ERR_OK;
+    return closeConnection(connection);
   }
 
   const size_t room = max_request - connection->len;
   const size_t copied = pbuf_copy_partial(p, connection->request + connection->len, static_cast<u16_t>(room), 0);
   connection->len += copied;
   connection->request[connection->len] = '\0';
+  connection->idle_polls = 0;
   tcp_recved(pcb, p->tot_len);
   pbuf_free(p);
 
   // Only the request line and headers matter
   if (strstr(connection->request, "\r\n\r\n") != nullptr || connection->len == max_request) {
     handleRequest(pcb, connection->request);
-    closeConnection(connection);
+    return closeConnection(connection);
+  }
+  return ERR_OK;
+}
+
+err_t onPoll(void* arg, tcp_pcb*) {
+  Connection* connection = static_cast<Connection*>(arg);
+  if (connection == nullptr || !connection->in_use) {
+    return ERR_OK;
+  }
+  if (++connection->idle_polls >= idle_timeout_polls) {
+    return closeConnection(connection);
   }
   return ERR_OK;
 }
@@ -498,10 +534,11 @@ err_t onAccept(void*, tcp_pcb* pcb, err_t err) {
   }
   for (Connection& connection : connections) {
     if (!connection.in_use) {
-      connection = {pcb, {}, 0, true};
+      connection = {pcb, {}, 0, 0, true};
       tcp_arg(pcb, &connection);
       tcp_recv(pcb, onReceive);
       tcp_err(pcb, onError);
+      tcp_poll(pcb, onPoll, poll_interval);
       return ERR_OK;
     }
   }
