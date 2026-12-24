@@ -379,4 +379,52 @@ TEST_F(ScenarioTest, PsuDropoutPowersOffAndStaysOff) {
   EXPECT_EQ(sim->powerOns(), 1);
 }
 
+// SMBus 0x3B turns the Xbox on from standby, only with 0xA5, and leaves
+// nothing behind: the next power off stays off
+TEST_F(ScenarioTest, SmbusPowerOn) {
+  EXPECT_EQ(sim->smbusRead(0x3B), 0);
+  sim->smbusWrite(0x3B, 0x01);
+  sim->run(3000);
+  EXPECT_EQ(sim->powerOns(), 0);
+
+  sim->smbusWrite(0x3B, 0xA5);
+  sim->run(6000);
+  ASSERT_TRUE(sim->osRunning())
+  << sim->status();
+  EXPECT_TRUE(fake::logged("SMC: Power on (SMBus 0x3B)"));
+  EXPECT_EQ(sim->smbusRead(0x3B), 1);
+
+  sim->smbusWrite(0x3B, 0xA5);  // Already on: ignored
+  sim->run(3000);
+  EXPECT_TRUE(sim->osRunning()) << sim->status();
+  EXPECT_EQ(sim->powerOns(), 1);
+  EXPECT_EQ(sim->resets(), 0);
+
+  sim->pressPower();
+  sim->run(10000);
+  EXPECT_FALSE(sim->xboxOn()) << sim->status();
+  EXPECT_EQ(sim->powerOns(), 1);
+}
+
+// SMBus 0x3B with 0x5A turns the Xbox off like the power button, through the
+// OS, and never turns it on, however often it's sent
+TEST_F(ScenarioTest, SmbusPowerOff) {
+  sim->smbusWrite(0x3B, 0x5A);  // Already off: ignored
+  sim->run(3000);
+  EXPECT_EQ(sim->powerOns(), 0);
+
+  boot();
+  sim->smbusWrite(0x3B, 0x5A);
+  for (int i = 0; i < 100; i++) {  // Repeated all through the shutdown
+    sim->run(100);
+    sim->smbusWrite(0x3B, 0x5A);
+  }
+  sim->run(3000);
+  EXPECT_TRUE(fake::logged("SMC: Power off (SMBus 0x3B)"));
+  EXPECT_FALSE(sim->xboxOn()) << sim->status();
+  EXPECT_EQ(sim->smbusRead(0x3B), 0);
+  EXPECT_EQ(sim->powerOns(), 1);
+  EXPECT_EQ(sim->resets(), 0);
+}
+
 }  // namespace

@@ -69,6 +69,7 @@ PIC or Xcylops.
 | 0x36      | RGB LED brightness   |  W  | Set it, 1-100 percent |
 | 0x37      | RGB LED colour on    | R/W | Show the colour from 0x38-0x3A |
 | 0x38-0x3A | RGB LED colour       | R/W | Red, green, blue, 0-255 |
+| 0x3B      | Power                | R/W | Reads 1 if on; 0xA5 on, 0x5A off   |
 
 ## Video encoder writes (sniffer)
 
@@ -412,7 +413,7 @@ at every power off. Values 0-2 wrap to about 5 s. Accepted by every build (the o
 ### 0x30 Custom SMC version (read)
 
 Not on the PIC. The version of this replacement SMC's own commands (0x30 and
-up), separate from the PIC version string on 0x01. Currently 0x01. A host can
+up), separate from the PIC version string on 0x01. Currently 0x02. A host can
 read it to tell this SMC from a stock PIC (whose answer to an unknown command
 isn't defined) and to know which of the commands below are there.
 
@@ -466,3 +467,11 @@ while 0x37 bit 0 is set, scaled by the brightness (0x35). The Xbox only writes
 one byte per command, so the colour takes three writes. Writes take effect on
 the next tick, so a read straight after returns the old value.
 
+### 0x3B Power (read/write)
+
+Not on the PIC. Reads 1 while the Xbox is on and 0 while it's off; it stays 1
+until a shutdown has cut the power. Writing 0xA5 turns the Xbox on; writing
+0x5A turns it off like the power button, so the OS shuts down as usual. Each
+does nothing if the Xbox is already so, and any other value is ignored. Meant
+for a second SMBus master. Don't use 0x02 bits 6 or 7 to wake the Xbox: they
+also power on, but the power cycle or power off request stays set.
