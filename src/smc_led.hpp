@@ -54,11 +54,12 @@ bool redLit();
 bool greenLit();
 void setQuickGreenBlink(const bool);
 // A pattern asked for over the UART (led command), by a device beside the SMC.
-// It lasts external_ticks unless sent again, then the normal patterns return.
+// It lasts the seconds asked for unless sent again, then the normal patterns return.
 // Shown only while the Xbox is on; boot failure, overheat and a missing AV
 // cable win over it, the dashboard's SMBus override (0x07) doesn't.
-constexpr uint16_t external_ticks = 500;  // 10 s
-void               setExternal(uint8_t red, uint8_t green);
+constexpr uint16_t external_seconds_default = 10;
+constexpr uint16_t external_seconds_max = 300;
+void               setExternal(uint8_t red, uint8_t green, uint16_t seconds = external_seconds_default);
 void               clearExternal();
 bool               externalActive();
 // Boot failure (FRAG) error code, shown above every other pattern

@@ -35,7 +35,7 @@ stateDiagram-v2
 | # | State | Red | Green | Result |
 |---|-------|-----|-------|--------|
 | 1 | `overheat` | 0x3 | 0x3 | Slow orange blink |
-| - | `external_control` | UART `led` | UART `led` | Asked for by a device on the UART, 10 s, Xbox on only |
+| - | `external_control` | UART `led` | UART `led` | Asked for by a device on the UART, 10 s unless it asks for longer, Xbox on only |
 | 2 | `manual_control` | SMBus 0x08 | SMBus 0x08 | Pattern from the OS or the boot challenge |
 | 3 | `quick_green_blink` | 0x0 | 0x5 | Quick green blink (tray moving) |
 | 4 | `solid_green` | 0x0 | 0xF | Green |

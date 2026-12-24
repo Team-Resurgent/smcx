@@ -29,7 +29,22 @@ static int hexDigit(const char c) {
   return -1;
 }
 
-// "led auto" or "led <red><green>": one hex digit of blink phases per colour.
+// Seconds after "led RG ": 1 to external_seconds_max, -1 if it isn't
+static int holdSeconds(const char* text) {
+  int seconds = 0;
+  for (const char* at = text; *at != '\0'; at++) {
+    if (*at < '0' || *at > '9') {
+      return -1;
+    }
+    seconds = seconds * 10 + (*at - '0');
+    if (seconds > Led::external_seconds_max) {
+      return -1;
+    }
+  }
+  return seconds > 0 ? seconds : -1;
+}
+
+// "led auto" or "led <red><green> [seconds]": one hex digit of blink phases per colour.
 // Replies to the commands a device waits on use debug::line, so the log level
 // can't hide them.
 static void ledCommand(const char* arg) {
@@ -38,13 +53,18 @@ static void ledCommand(const char* arg) {
     debug::line("SERIAL: LED auto");
     return;
   }
-  const int red = strlen(arg) == 2 ? hexDigit(arg[0]) : -1;
-  const int green = strlen(arg) == 2 ? hexDigit(arg[1]) : -1;
-  if (red < 0 || green < 0) {
-    debug::line("SERIAL: Use led <red><green> (hex) or led auto");
+  const size_t size = strlen(arg);
+  const int    red = size >= 2 ? hexDigit(arg[0]) : -1;
+  const int    green = size >= 2 ? hexDigit(arg[1]) : -1;
+  int          seconds = Led::external_seconds_default;
+  if (size > 2) {
+    seconds = arg[2] == ' ' ? holdSeconds(arg + 3) : -1;
+  }
+  if (red < 0 || green < 0 || seconds < 0) {
+    debug::line("SERIAL: Use led <red><green> (hex) [seconds] or led auto");
     return;
   }
-  Led::setExternal(static_cast<uint8_t>(red), static_cast<uint8_t>(green));
+  Led::setExternal(static_cast<uint8_t>(red), static_cast<uint8_t>(green), static_cast<uint16_t>(seconds));
   debug::line("SERIAL: LED %X%X", static_cast<unsigned>(red), static_cast<unsigned>(green));
 }
 
@@ -76,7 +96,7 @@ static void command(const char* text) {
     ledCommand(text + 4);
   } else if (strcmp(text, "help") == 0) {
     debug::print(debug::Level::Info, "SERIAL: Commands: power (power button), eject (eject button)");
-    debug::print(debug::Level::Info, "SERIAL: poweron, status, led <red><green>, led auto");
+    debug::print(debug::Level::Info, "SERIAL: poweron, status, led <red><green> [s], led auto");
   } else {
     debug::print(debug::Level::Info, "SERIAL: Unknown command '%s', try help", text);
   }

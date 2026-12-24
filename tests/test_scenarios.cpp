@@ -261,6 +261,20 @@ TEST_F(ScenarioTest, SerialConsoleExternalLed) {
   EXPECT_TRUE(fake::logged("SERIAL: Use led"));
 }
 
+TEST_F(ScenarioTest, SerialConsoleExternalLedHold) {
+  boot();
+  fake::hal.serial_input = "led f0 30\n";
+  sim->run(25000);
+  EXPECT_TRUE(SMC::Led::externalActive());
+  EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
+  sim->run(10000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  fake::hal.serial_input = "led f0 0\nled f0 301\nled f0 x\nled f030\n";
+  sim->run(1000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_TRUE(fake::logged("SERIAL: Use led"));
+}
+
 // Even with the front panel buttons turned off in the settings
 TEST_F(ScenarioTest, SerialConsoleWorksWithTheButtonsOff) {
   SMC::FrontPanelSW::setPowerButtonEnabled(false);

@@ -190,9 +190,9 @@ uint8_t getRedPhases() {
   return manual_pattern.red;
 }
 
-void setExternal(const uint8_t red, const uint8_t green) {
+void setExternal(const uint8_t red, const uint8_t green, const uint16_t seconds) {
   external_pattern = {static_cast<uint8_t>(red & 0xF), static_cast<uint8_t>(green & 0xF)};
-  external_timer = external_ticks;
+  external_timer = static_cast<uint16_t>(seconds * 50);  // 20 ms ticks
 }
 
 void clearExternal() {
