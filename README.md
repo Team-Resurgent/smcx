@@ -15,7 +15,7 @@ Experimental, currently only confirmed to work on 1.0 boards, it should work for
 - SMC boot challenge/override
 - Version override, since it reports P11 by default most xbox homebrew will report your 1.0/1.1 unit as 1.2/1.3
 - Different LED pattern for ram test failures (red blink). Depending on the failure you might still get a regular FRAG.
-- Logging and remote control (only power and eject) via UART
+- Logging and remote control via UART: power, eject, status and the front panel LEDs (see [Serial console](/docs/Serial_Console.md))
 - Experimental (optional) WiFi control, requires external power to the pico (the 3.3v standby rail is not strong enough)
 - Python GUI to configure the smc, requires python tk and sv-ttk
 

@@ -69,6 +69,9 @@ PIC or Xcylops.
 | 0x36      | RGB LED brightness   |  W  | Set it, 1-100 percent |
 | 0x37      | RGB LED colour on    | R/W | Show the colour from 0x38-0x3A |
 | 0x38-0x3A | RGB LED colour       | R/W | Red, green, blue, 0-255 |
+| 0x3B      | Power                | R/W | Reads 1 if on; 0xA5 on, 0x5A off   |
+| 0x3C      | Timed LED pattern    |  W  | Red/green blink pattern for 0x3D   |
+| 0x3D      | Timed LED seconds    | R/W | Show it 1-255 s, 0 stops; reads 1 if shown |
 
 ## Video encoder writes (sniffer)
 
@@ -412,7 +415,7 @@ at every power off. Values 0-2 wrap to about 5 s. Accepted by every build (the o
 ### 0x30 Custom SMC version (read)
 
 Not on the PIC. The version of this replacement SMC's own commands (0x30 and
-up), separate from the PIC version string on 0x01. Currently 0x01. A host can
+up), separate from the PIC version string on 0x01. Currently 0x03. A host can
 read it to tell this SMC from a stock PIC (whose answer to an unknown command
 isn't defined) and to know which of the commands below are there.
 
@@ -466,3 +469,21 @@ while 0x37 bit 0 is set, scaled by the brightness (0x35). The Xbox only writes
 one byte per command, so the colour takes three writes. Writes take effect on
 the next tick, so a read straight after returns the old value.
 
+### 0x3B Power (read/write)
+
+Not on the PIC. Reads 1 while the Xbox is on and 0 while it's off; it stays 1
+until a shutdown has cut the power. Writing 0xA5 turns the Xbox on; writing
+0x5A turns it off like the power button, so the OS shuts down as usual. Each
+does nothing if the Xbox is already so, and any other value is ignored. Meant
+for a second SMBus master. Don't use 0x02 bits 6 or 7 to wake the Xbox: they
+also power on, but the power cycle or power off request stays set.
+
+### 0x3C and 0x3D Timed LED pattern (0x3D read/write)
+
+Not on the PIC. For a second SMBus master: write the pattern to 0x3C (laid out
+as 0x08), then 1 to 255 to 0x3D to show it for that many seconds. Writing 0x3D
+again restarts the time, and 0 stops it at once. Reading 0x3D gives 1 while a
+pattern is timed, from here or from the serial console, and 0 when the SMC has
+the LEDs. It is the same as the serial
+console's `led RG seconds`: it shows only while the Xbox is on, wins over the
+0x07 override and leaves 0x07 and 0x08 as they are.

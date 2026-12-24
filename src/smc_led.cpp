@@ -28,6 +28,8 @@ static uint8_t   led_phase;  // Phase bit shown next, 3 down to 0
 static Pattern   pattern;    // Being shown
 static Pattern   manual_pattern;
 static Pattern   failure_pattern;
+static Pattern   external_pattern;
+static uint16_t  external_timer;  // Ticks left, 0 = not asked for
 
 // What picks the pattern, set by update_LEDs() every tick
 struct Inputs {
@@ -57,9 +59,9 @@ struct Fade {
 static Fade fade;
 static bool fade_enabled = SMC_LED_FADE;  // A setting: init() leaves it
 
-constexpr const char* state_names[] = {"Initial",     "Overheat",    "Manual control", "Quick green blink",   "Solid green",
-                                       "Off",         "Tick update", "Set GPIOs",      "Reset phase counter", "Quick green/orange (Missing AV)",
-                                       "Boot failure"};
+constexpr const char* state_names[] = {"Initial",      "Overheat",        "Manual control", "Quick green blink",   "Solid green",
+                                       "Off",          "Tick update",     "Set GPIOs",      "Reset phase counter", "Quick green/orange (Missing AV)",
+                                       "Boot failure", "External control"};
 
 void init() {
   state = led_state::resetPhaseCounter;
@@ -68,6 +70,7 @@ void init() {
   pattern = {};
   manual_pattern = {};
   failure_pattern = {};
+  clearExternal();
   inputs.manual_control = false;
   inputs.power_off = true;
   fade = {};
@@ -78,6 +81,7 @@ void init() {
 void resetPhaseCounter() {
   state = led_state::resetPhaseCounter;
   fade.dark_until_power_off = false;
+  clearExternal();
 }
 
 void clearPhases() {
@@ -186,6 +190,20 @@ uint8_t getRedPhases() {
   return manual_pattern.red;
 }
 
+void setExternal(const uint8_t red, const uint8_t green, const uint16_t seconds) {
+  external_pattern = {static_cast<uint8_t>(red & 0xF), static_cast<uint8_t>(green & 0xF)};
+  external_timer = static_cast<uint16_t>(seconds * 50);  // 20 ms ticks
+}
+
+void clearExternal() {
+  external_timer = 0;
+  external_pattern = {};
+}
+
+bool externalActive() {
+  return external_timer != 0;
+}
+
 void setManualControl(const bool i) {
   inputs.manual_control = i;
 }
@@ -244,6 +262,9 @@ void printState() {
 
 void update() {
   stepFade();
+  if (external_timer != 0) {
+    external_timer--;
+  }
 
   switch (state) {
     case led_state::initial:  // 0
@@ -272,6 +293,13 @@ void update() {
       // first)
       if (inputs.av_missing) {
         state = led_state::quick_green_orange;
+        return;
+      }
+
+      // Asked for over the UART: over the dashboard's colours, which are often
+      // set for the whole session
+      if (external_timer != 0 && !inputs.power_off) {
+        state = led_state::external_control;
         return;
       }
 
@@ -351,6 +379,11 @@ void update() {
 
     case led_state::boot_failure:  // 10
       pattern = failure_pattern;
+      state = led_state::tick_update;
+      break;
+
+    case led_state::external_control:  // 11
+      pattern = external_pattern;
       state = led_state::tick_update;
       break;
 

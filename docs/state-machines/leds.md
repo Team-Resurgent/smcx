@@ -11,6 +11,7 @@ stateDiagram-v2
     initial --> boot_failure: boot challenge gave up (FRAG) or RAM test failed
     initial --> overheat: overheated
     initial --> quick_green_orange: no AV cable
+    initial --> external_control: UART led command
     initial --> manual_control: LED override
     initial --> off: system not running
     initial --> quick_green_blink: tray moving
@@ -19,6 +20,7 @@ stateDiagram-v2
     boot_failure --> tick_update
     overheat --> tick_update
     manual_control --> tick_update
+    external_control --> tick_update
     quick_green_orange --> tick_update
     off --> tick_update
     quick_green_blink --> tick_update
@@ -33,6 +35,7 @@ stateDiagram-v2
 | # | State | Red | Green | Result |
 |---|-------|-----|-------|--------|
 | 1 | `overheat` | 0x3 | 0x3 | Slow orange blink |
+| - | `external_control` | UART `led`, SMBus 0x3D | UART `led`, SMBus 0x3D | Asked for by a device beside the SMC, 10 s unless it asks for longer, Xbox on only |
 | 2 | `manual_control` | SMBus 0x08 | SMBus 0x08 | Pattern from the OS or the boot challenge |
 | 3 | `quick_green_blink` | 0x0 | 0x5 | Quick green blink (tray moving) |
 | 4 | `solid_green` | 0x0 | 0xF | Green |

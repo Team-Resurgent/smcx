@@ -225,6 +225,92 @@ TEST_F(ScenarioTest, SerialConsolePowerAndEject) {
   EXPECT_FALSE(sim->xboxOn()) << sim->status();
 }
 
+// poweron only ever turns the Xbox on, and status says which it is
+TEST_F(ScenarioTest, SerialConsolePowerOnAndStatus) {
+  fake::hal.serial_input = "status\n";
+  sim->run(200);
+  EXPECT_TRUE(fake::logged("SERIAL: Status off led auto"));
+  fake::hal.serial_input = "poweron\n";
+  sim->run(6000);
+  EXPECT_TRUE(fake::logged("SERIAL: Power on"));
+  const int power_ons = sim->powerOns();
+  EXPECT_EQ(power_ons, 1);
+  fake::hal.serial_input = "poweron\nstatus\n";
+  sim->run(6000);
+  EXPECT_TRUE(fake::logged("SERIAL: Already on"));
+  EXPECT_TRUE(fake::logged("SERIAL: Status on led auto"));
+  EXPECT_TRUE(SMC::SMI::flags.system_running) << sim->status();
+  EXPECT_EQ(sim->powerOns(), power_ons);
+}
+
+// An external LED pattern shows while the Xbox runs and runs out by itself
+TEST_F(ScenarioTest, SerialConsoleExternalLed) {
+  boot();
+  fake::hal.serial_input = "led f0\n";
+  sim->run(2000);
+  EXPECT_TRUE(fake::logged("SERIAL: LED F0"));
+  EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
+  EXPECT_FALSE(SMC::Led::greenLit()) << sim->status();
+  sim->run(9000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_FALSE(SMC::Led::redLit()) << sim->status();
+  EXPECT_TRUE(SMC::Led::greenLit()) << sim->status();
+  fake::hal.serial_input = "led f0\nled auto\nled zz\nled f\n";
+  sim->run(1000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_TRUE(fake::logged("SERIAL: Use led"));
+}
+
+TEST_F(ScenarioTest, SerialConsoleExternalLedHold) {
+  boot();
+  fake::hal.serial_input = "led f0 30\n";
+  sim->run(25000);
+  EXPECT_TRUE(SMC::Led::externalActive());
+  EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
+  sim->run(10000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  fake::hal.serial_input = "led f0 0\nled f0 256\nled f0 x\nled f030\n";
+  sim->run(1000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_TRUE(fake::logged("SERIAL: Use led"));
+}
+
+TEST_F(ScenarioTest, SerialConsolePowerOff) {
+  fake::hal.serial_input = "poweroff\n";
+  sim->run(1000);
+  EXPECT_TRUE(fake::logged("SERIAL: Already off"));
+  EXPECT_FALSE(sim->xboxOn());
+  boot();
+  fake::hal.serial_input = "poweroff\n";
+  sim->run(5000);
+  EXPECT_TRUE(fake::logged("SERIAL: Power off"));
+  EXPECT_FALSE(sim->xboxOn()) << sim->status();
+}
+
+// SMBus 0x3C/0x3D: the pattern lapses by itself and leaves 0x07/0x08 alone
+TEST_F(ScenarioTest, SmbusTimedLed) {
+  boot();
+  sim->smbusWrite(0x3C, 0xF0);
+  sim->run(100);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_EQ(sim->smbusRead(0x3D), 0);
+  sim->smbusWrite(0x3D, 30);
+  sim->run(25000);
+  EXPECT_EQ(sim->smbusRead(0x3D), 1);
+  EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
+  EXPECT_FALSE(SMC::Led::greenLit()) << sim->status();
+  EXPECT_FALSE(SMC::Led::flags.led_override);
+  sim->run(10000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_TRUE(SMC::Led::greenLit()) << sim->status();
+  sim->smbusWrite(0x3D, 255);
+  sim->run(1000);
+  EXPECT_TRUE(SMC::Led::externalActive());
+  sim->smbusWrite(0x3D, 0);
+  sim->run(1000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+}
+
 // Even with the front panel buttons turned off in the settings
 TEST_F(ScenarioTest, SerialConsoleWorksWithTheButtonsOff) {
   SMC::FrontPanelSW::setPowerButtonEnabled(false);
@@ -341,6 +427,54 @@ TEST_F(ScenarioTest, PsuDropoutPowersOffAndStaysOff) {
   sim->run(5000);
   EXPECT_FALSE(sim->xboxOn()) << sim->status();
   EXPECT_EQ(sim->powerOns(), 1);
+}
+
+// SMBus 0x3B turns the Xbox on from standby, only with 0xA5, and leaves
+// nothing behind: the next power off stays off
+TEST_F(ScenarioTest, SmbusPowerOn) {
+  EXPECT_EQ(sim->smbusRead(0x3B), 0);
+  sim->smbusWrite(0x3B, 0x01);
+  sim->run(3000);
+  EXPECT_EQ(sim->powerOns(), 0);
+
+  sim->smbusWrite(0x3B, 0xA5);
+  sim->run(6000);
+  ASSERT_TRUE(sim->osRunning())
+  << sim->status();
+  EXPECT_TRUE(fake::logged("SMC: Power on (SMBus 0x3B)"));
+  EXPECT_EQ(sim->smbusRead(0x3B), 1);
+
+  sim->smbusWrite(0x3B, 0xA5);  // Already on: ignored
+  sim->run(3000);
+  EXPECT_TRUE(sim->osRunning()) << sim->status();
+  EXPECT_EQ(sim->powerOns(), 1);
+  EXPECT_EQ(sim->resets(), 0);
+
+  sim->pressPower();
+  sim->run(10000);
+  EXPECT_FALSE(sim->xboxOn()) << sim->status();
+  EXPECT_EQ(sim->powerOns(), 1);
+}
+
+// SMBus 0x3B with 0x5A turns the Xbox off like the power button, through the
+// OS, and never turns it on, however often it's sent
+TEST_F(ScenarioTest, SmbusPowerOff) {
+  sim->smbusWrite(0x3B, 0x5A);  // Already off: ignored
+  sim->run(3000);
+  EXPECT_EQ(sim->powerOns(), 0);
+
+  boot();
+  sim->smbusWrite(0x3B, 0x5A);
+  for (int i = 0; i < 100; i++) {  // Repeated all through the shutdown
+    sim->run(100);
+    sim->smbusWrite(0x3B, 0x5A);
+  }
+  sim->run(3000);
+  EXPECT_TRUE(fake::logged("SMC: Power off (SMBus 0x3B)"));
+  EXPECT_FALSE(sim->xboxOn()) << sim->status();
+  EXPECT_EQ(sim->smbusRead(0x3B), 0);
+  EXPECT_EQ(sim->powerOns(), 1);
+  EXPECT_EQ(sim->resets(), 0);
 }
 
 }  // namespace

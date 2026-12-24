@@ -53,6 +53,9 @@ constexpr uint8_t RGB_COLOUR_SHOWN = 0x37;  // Bit 0: show the colour below
 constexpr uint8_t RGB_RED = 0x38;
 constexpr uint8_t RGB_GREEN = 0x39;
 constexpr uint8_t RGB_BLUE = 0x3A;
+constexpr uint8_t POWER = 0x3B;              // 0xA5 turns the Xbox on, 0x5A off, reads 1 if on
+constexpr uint8_t TIMED_LED_PATTERN = 0x3C;  // For the next 0x3D write
+constexpr uint8_t TIMED_LED_SECONDS = 0x3D;  // Show it for 1-255 s, 0 stops, reads 1 if shown
 };  // namespace Command
 
 // ExtraTemp's tenths of °C as a byte of whole °C, like 0x09/0x0A. 0xFF means
@@ -85,7 +88,7 @@ static Registers regs;
 static_assert(sizeof(SMC_VERSION_STRING) == 4, "The version is 3 characters");
 // SMBus 0x30: version of this SMC firmware (the commands it adds), separate
 // from the PIC version above. Bump it when the custom commands change.
-constexpr uint8_t custom_version = 0x01;
+constexpr uint8_t custom_version = 0x03;
 
 // Transactions are printed from the main loop (printSMBusLog): printing in
 // the IRQ would stretch the SMBus clock for milliseconds per byte
@@ -113,6 +116,7 @@ static RingBuffer<PendingWrite, 32> pending_writes;  // Pushed by the IRQ, poppe
 static bool    bios_error_seen = false;
 static uint8_t bios_error_code = 0;
 static uint8_t scratch_logged = 0;  // Scratch (0x1B) as last logged: only changes are
+static uint8_t timed_pattern = 0;   // 0x3C, used by 0x3D
 
 bool lastBiosErrorCode(uint8_t& code) {
   code = bios_error_code;
@@ -123,6 +127,7 @@ void resetSMBusRegisters() {
   regs = {};
   bios_response_byte0 = 0;  // Error code, SMBus 0x0E/0x0F
   scratch_logged = 0;       // As regs.scratch
+  timed_pattern = 0;
   // Nothing from before the reset: a power off request still waiting would
   // turn the Xbox back on
   pending_writes.clear();
@@ -136,6 +141,11 @@ void printSMBusLog() {
       debug::print(debug::Level::Debug, "SMBUS: %s cmd [0x%02X] data [0x%02X]", entry.write ? "Write" : "Read ", entry.command, entry.data);
     }
   }
+}
+
+// For 0x3B
+static bool xboxOn() {
+  return SMI::flags.system_running || hal::get_power_ok();
 }
 
 // In the IRQ: the answer has to be on the bus at once
@@ -255,6 +265,14 @@ static uint8_t readRegister(uint8_t command) {
       response = BootChallenge::getChallengeStructRef().input_byte3;
       break;
 
+    case Command::POWER:  // 0x3B
+      response = xboxOn() ? 0x01 : 0x00;
+      break;
+
+    case Command::TIMED_LED_SECONDS:  // 0x3D
+      response = Led::externalActive() ? 0x01 : 0x00;
+      break;
+
     // Write-only commands read as 0
     case Command::CHALLENGE_RESPONSE0:          // 0x20
     case Command::CHALLENGE_RESPONSE1:          // 0x21
@@ -333,6 +351,9 @@ static bool storeRegister(uint8_t command, uint8_t data) {
     case Command::RGB_RED:                      // 0x38
     case Command::RGB_GREEN:                    // 0x39
     case Command::RGB_BLUE:                     // 0x3A
+    case Command::POWER:                        // 0x3B
+    case Command::TIMED_LED_PATTERN:            // 0x3C
+    case Command::TIMED_LED_SECONDS:            // 0x3D
       return false;
 
     // The rest do nothing: read-only commands, unknown ones, and 0x04 (video
@@ -423,6 +444,32 @@ static void applyWrite(uint8_t command, uint8_t data) {
     case Command::RGB_GREEN:  // 0x39
     case Command::RGB_BLUE:   // 0x3A
       RgbLed::setSmbusColour(static_cast<uint8_t>(command - Command::RGB_RED), data);
+      break;
+
+    case Command::POWER: {  // 0x3B
+      // For another SMBus master: 0xA5 turns the Xbox on, 0x5A off, and each
+      // does nothing if it's already so. Both press the power button, so the
+      // OS shuts down as usual, and unlike 0x02 bits 6 and 7 no power cycle or
+      // power off request is left behind. Other data values are ignored.
+      const bool on = xboxOn();
+      if (((data == 0xA5 && !on) || (data == 0x5A && on)) && FrontPanelSW::pressPower()) {
+        debug::print(debug::Level::Info, "SMC: Power %s (SMBus 0x3B)", on ? "off" : "on");
+      }
+      break;
+    }
+
+    case Command::TIMED_LED_PATTERN:  // 0x3C
+      timed_pattern = data;
+      break;
+
+    case Command::TIMED_LED_SECONDS:  // 0x3D
+      // The serial console's "led RG seconds" for another SMBus master: the
+      // same pattern and timer, so it leaves 0x07/0x08 to the dashboard
+      if (data == 0) {
+        Led::clearExternal();
+      } else {
+        Led::setExternal(static_cast<uint8_t>(timed_pattern >> 4), static_cast<uint8_t>(timed_pattern & 0x0F), data);
+      }
       break;
 
     case Command::AUDIO_CLAMP:  // 0x0B
