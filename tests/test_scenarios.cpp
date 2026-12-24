@@ -269,10 +269,22 @@ TEST_F(ScenarioTest, SerialConsoleExternalLedHold) {
   EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
   sim->run(10000);
   EXPECT_FALSE(SMC::Led::externalActive());
-  fake::hal.serial_input = "led f0 0\nled f0 301\nled f0 x\nled f030\n";
+  fake::hal.serial_input = "led f0 0\nled f0 256\nled f0 x\nled f030\n";
   sim->run(1000);
   EXPECT_FALSE(SMC::Led::externalActive());
   EXPECT_TRUE(fake::logged("SERIAL: Use led"));
+}
+
+TEST_F(ScenarioTest, SerialConsolePowerOff) {
+  fake::hal.serial_input = "poweroff\n";
+  sim->run(1000);
+  EXPECT_TRUE(fake::logged("SERIAL: Already off"));
+  EXPECT_FALSE(sim->xboxOn());
+  boot();
+  fake::hal.serial_input = "poweroff\n";
+  sim->run(5000);
+  EXPECT_TRUE(fake::logged("SERIAL: Power off"));
+  EXPECT_FALSE(sim->xboxOn()) << sim->status();
 }
 
 // SMBus 0x3C/0x3D: the pattern lapses by itself and leaves 0x07/0x08 alone
@@ -281,9 +293,10 @@ TEST_F(ScenarioTest, SmbusTimedLed) {
   sim->smbusWrite(0x3C, 0xF0);
   sim->run(100);
   EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_EQ(sim->smbusRead(0x3D), 0);
   sim->smbusWrite(0x3D, 30);
   sim->run(25000);
-  EXPECT_TRUE(SMC::Led::externalActive());
+  EXPECT_EQ(sim->smbusRead(0x3D), 1);
   EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
   EXPECT_FALSE(SMC::Led::greenLit()) << sim->status();
   EXPECT_FALSE(SMC::Led::flags.led_override);

@@ -90,13 +90,22 @@ static void command(const char* text) {
     } else {
       debug::line("SERIAL: Power button ignored, the eject button is held");
     }
+  } else if (strcmp(text, "poweroff") == 0) {
+    // The same the other way round: it can't switch a stopped one on
+    if (!xboxOn()) {
+      debug::line("SERIAL: Already off");
+    } else if (FrontPanelSW::pressPower()) {
+      debug::line("SERIAL: Power off");
+    } else {
+      debug::line("SERIAL: Power button ignored, the eject button is held");
+    }
   } else if (strcmp(text, "status") == 0) {
     debug::line("SERIAL: Status %s led %s", xboxOn() ? "on" : "off", Led::externalActive() ? "external" : "auto");
   } else if (strncmp(text, "led ", 4) == 0) {
     ledCommand(text + 4);
   } else if (strcmp(text, "help") == 0) {
     debug::print(debug::Level::Info, "SERIAL: Commands: power (power button), eject (eject button)");
-    debug::print(debug::Level::Info, "SERIAL: poweron, status, led <red><green> [s], led auto");
+    debug::print(debug::Level::Info, "SERIAL: poweron, poweroff, status, led <red><green> [s], led auto");
   } else {
     debug::print(debug::Level::Info, "SERIAL: Unknown command '%s', try help", text);
   }

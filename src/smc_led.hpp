@@ -59,7 +59,7 @@ void setQuickGreenBlink(const bool);
 // Shown only while the Xbox is on; boot failure, overheat and a missing AV
 // cable win over it, the dashboard's SMBus override (0x07) doesn't.
 constexpr uint16_t external_seconds_default = 10;
-constexpr uint16_t external_seconds_max = 300;
+constexpr uint16_t external_seconds_max = 255;  // As a byte on SMBus 0x3D
 void               setExternal(uint8_t red, uint8_t green, uint16_t seconds = external_seconds_default);
 void               clearExternal();
 bool               externalActive();

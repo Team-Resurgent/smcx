@@ -55,7 +55,7 @@ constexpr uint8_t RGB_GREEN = 0x39;
 constexpr uint8_t RGB_BLUE = 0x3A;
 constexpr uint8_t POWER = 0x3B;              // 0xA5 turns the Xbox on, 0x5A off, reads 1 if on
 constexpr uint8_t TIMED_LED_PATTERN = 0x3C;  // For the next 0x3D write
-constexpr uint8_t TIMED_LED_SECONDS = 0x3D;  // Show it for 1-255 s, 0 stops
+constexpr uint8_t TIMED_LED_SECONDS = 0x3D;  // Show it for 1-255 s, 0 stops, reads 1 if shown
 };  // namespace Command
 
 // ExtraTemp's tenths of °C as a byte of whole °C, like 0x09/0x0A. 0xFF means
@@ -267,6 +267,10 @@ static uint8_t readRegister(uint8_t command) {
 
     case Command::POWER:  // 0x3B
       response = xboxOn() ? 0x01 : 0x00;
+      break;
+
+    case Command::TIMED_LED_SECONDS:  // 0x3D
+      response = Led::externalActive() ? 0x01 : 0x00;
       break;
 
     // Write-only commands read as 0
