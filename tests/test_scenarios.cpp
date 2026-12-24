@@ -275,6 +275,29 @@ TEST_F(ScenarioTest, SerialConsoleExternalLedHold) {
   EXPECT_TRUE(fake::logged("SERIAL: Use led"));
 }
 
+// SMBus 0x3C/0x3D: the pattern lapses by itself and leaves 0x07/0x08 alone
+TEST_F(ScenarioTest, SmbusTimedLed) {
+  boot();
+  sim->smbusWrite(0x3C, 0xF0);
+  sim->run(100);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  sim->smbusWrite(0x3D, 30);
+  sim->run(25000);
+  EXPECT_TRUE(SMC::Led::externalActive());
+  EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
+  EXPECT_FALSE(SMC::Led::greenLit()) << sim->status();
+  EXPECT_FALSE(SMC::Led::flags.led_override);
+  sim->run(10000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_TRUE(SMC::Led::greenLit()) << sim->status();
+  sim->smbusWrite(0x3D, 255);
+  sim->run(1000);
+  EXPECT_TRUE(SMC::Led::externalActive());
+  sim->smbusWrite(0x3D, 0);
+  sim->run(1000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+}
+
 // Even with the front panel buttons turned off in the settings
 TEST_F(ScenarioTest, SerialConsoleWorksWithTheButtonsOff) {
   SMC::FrontPanelSW::setPowerButtonEnabled(false);

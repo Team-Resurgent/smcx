@@ -241,9 +241,9 @@ TEST_F(SmbusTest, ScratchRegister) {
 }
 
 TEST_F(SmbusTest, CustomSmcVersion) {
-  EXPECT_EQ(read(0x30), 0x02);
+  EXPECT_EQ(read(0x30), 0x03);
   write(0x30, 0x55);  // Read-only
-  EXPECT_EQ(read(0x30), 0x02);
+  EXPECT_EQ(read(0x30), 0x03);
 }
 
 TEST_F(SmbusTest, PicoTemperatureInWholeDegrees) {

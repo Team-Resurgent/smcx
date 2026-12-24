@@ -53,7 +53,8 @@ void setFade(bool on);
 bool redLit();
 bool greenLit();
 void setQuickGreenBlink(const bool);
-// A pattern asked for over the UART (led command), by a device beside the SMC.
+// A pattern asked for by a device beside the SMC: the UART's led command or
+// SMBus 0x3C/0x3D.
 // It lasts the seconds asked for unless sent again, then the normal patterns return.
 // Shown only while the Xbox is on; boot failure, overheat and a missing AV
 // cable win over it, the dashboard's SMBus override (0x07) doesn't.
