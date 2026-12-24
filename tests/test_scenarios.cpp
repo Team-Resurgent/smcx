@@ -225,6 +225,42 @@ TEST_F(ScenarioTest, SerialConsolePowerAndEject) {
   EXPECT_FALSE(sim->xboxOn()) << sim->status();
 }
 
+// poweron only ever turns the Xbox on, and status says which it is
+TEST_F(ScenarioTest, SerialConsolePowerOnAndStatus) {
+  fake::hal.serial_input = "status\n";
+  sim->run(200);
+  EXPECT_TRUE(fake::logged("SERIAL: Status off led auto"));
+  fake::hal.serial_input = "poweron\n";
+  sim->run(6000);
+  EXPECT_TRUE(fake::logged("SERIAL: Power on"));
+  const int power_ons = sim->powerOns();
+  EXPECT_EQ(power_ons, 1);
+  fake::hal.serial_input = "poweron\nstatus\n";
+  sim->run(6000);
+  EXPECT_TRUE(fake::logged("SERIAL: Already on"));
+  EXPECT_TRUE(fake::logged("SERIAL: Status on led auto"));
+  EXPECT_TRUE(SMC::SMI::flags.system_running) << sim->status();
+  EXPECT_EQ(sim->powerOns(), power_ons);
+}
+
+// An external LED pattern shows while the Xbox runs and runs out by itself
+TEST_F(ScenarioTest, SerialConsoleExternalLed) {
+  boot();
+  fake::hal.serial_input = "led f0\n";
+  sim->run(2000);
+  EXPECT_TRUE(fake::logged("SERIAL: LED F0"));
+  EXPECT_TRUE(SMC::Led::redLit()) << sim->status();
+  EXPECT_FALSE(SMC::Led::greenLit()) << sim->status();
+  sim->run(9000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_FALSE(SMC::Led::redLit()) << sim->status();
+  EXPECT_TRUE(SMC::Led::greenLit()) << sim->status();
+  fake::hal.serial_input = "led f0\nled auto\nled zz\nled f\n";
+  sim->run(1000);
+  EXPECT_FALSE(SMC::Led::externalActive());
+  EXPECT_TRUE(fake::logged("SERIAL: Use led"));
+}
+
 // Even with the front panel buttons turned off in the settings
 TEST_F(ScenarioTest, SerialConsoleWorksWithTheButtonsOff) {
   SMC::FrontPanelSW::setPowerButtonEnabled(false);

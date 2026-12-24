@@ -17,7 +17,8 @@ enum class led_state {
   set_gpios,
   resetPhaseCounter,
   quick_green_orange,
-  boot_failure
+  boot_failure,
+  external_control
 };
 
 // LED flags
@@ -52,6 +53,14 @@ void setFade(bool on);
 bool redLit();
 bool greenLit();
 void setQuickGreenBlink(const bool);
+// A pattern asked for over the UART (led command), by a device beside the SMC.
+// It lasts external_ticks unless sent again, then the normal patterns return.
+// Shown only while the Xbox is on; boot failure, overheat and a missing AV
+// cable win over it, the dashboard's SMBus override (0x07) doesn't.
+constexpr uint16_t external_ticks = 500;  // 10 s
+void               setExternal(uint8_t red, uint8_t green);
+void               clearExternal();
+bool               externalActive();
 // Boot failure (FRAG) error code, shown above every other pattern
 void setBootFailure(const bool);
 void setBootFailurePattern(const uint8_t red, const uint8_t green);
